@@ -73,6 +73,33 @@ egress_restrict_loopback_deny_tcp_ports:
   - 3306   # mysql / mariadb
   - 5432   # postgresql
   - 6379   # redis / valkey
+  - 33060  # mysql x protocol
+  - 26379  # redis sentinel
+  - 11211  # memcached
+  - 27017  # mongodb
+  - 9200   # elasticsearch / opensearch http
+  - 9300   # elasticsearch / opensearch transport
+  - 8086   # influxdb
+  - 5984   # couchdb
+  - 2375   # docker api (plain)
+  - 2376   # docker api (tls)
+  - 2379   # etcd client
+  - 2380   # etcd peer
+  - 6443   # kubernetes api
+  - 10250  # kubelet
+  - 8200   # hashicorp vault
+  - 8500   # hashicorp consul
+  - "5900-5999"  # vnc
+  - 3389   # rdp
+  - "6000-6063"  # x11
+  - 9090   # cockpit (also prometheus default)
+  - 5672   # rabbitmq amqp
+  - 15672  # rabbitmq management
+  - 9092   # kafka
+  - 2181   # zookeeper
+  - 1883   # mqtt
+  - 9100   # prometheus node_exporter
+  - 8428   # victoriametrics
 egress_restrict_loopback_deny_udp_ports:
   - 514    # syslog
   - 1514   # wazuh agent communication (udp mode)
@@ -82,3 +109,4 @@ egress_restrict_loopback_deny_udp_ports:
   - 20048  # nfs mountd
   - 137    # netbios name service (smb)
   - 138    # netbios datagram (smb)
+  - 11211  # memcached
