@@ -1,0 +1,150 @@
+---
+- name: Install nftables
+  ansible.builtin.dnf:
+    name: nftables
+    state: present
+
+- name: Read resolver configuration from the host
+  ansible.builtin.slurp:
+    src: /etc/resolv.conf
+  register: _egress_resolv
+  when: egress_restrict_dns_auto | bool
+
+- name: Build list of allowed DNS resolvers
+  ansible.builtin.set_fact:
+    _egress_dns_servers: >-
+      {{ (egress_restrict_dns_servers
+          + ((_egress_resolv.content | b64decode).splitlines()
+             | select('match', '^\s*nameserver\s+')
+             | map('regex_replace', '^\s*nameserver\s+(\S+).*$', '\1')
+             | map('regex_replace', '%.*$', '')
+             | list
+             if egress_restrict_dns_auto | bool else []))
+         | unique }}
+
+- name: Show allowed DNS resolvers
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Allowed DNS resolvers: ' ~ (_egress_dns_servers | join(', '))
+         if _egress_dns_servers | length > 0
+         else 'WARNING: no DNS resolvers allowed, name resolution will fail for restricted users' }}
+
+# /etc/subuid may key entries by user name or by numeric UID; resolve both.
+- name: Resolve user names of restricted UIDs
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item | string }}"
+    fail_key: false
+  loop: "{{ egress_restrict_uids }}"
+  register: _egress_pw
+  when: egress_restrict_subuid_auto | bool
+
+- name: Check for /etc/subuid
+  ansible.builtin.stat:
+    path: /etc/subuid
+  register: _egress_subuid_stat
+  when: egress_restrict_subuid_auto | bool
+
+- name: Read subordinate UID ranges from the host
+  ansible.builtin.slurp:
+    src: /etc/subuid
+  register: _egress_subuid
+  when:
+    - egress_restrict_subuid_auto | bool
+    - _egress_subuid_stat.stat.exists
+
+# Each entry is [owner, start, count]; the template turns it into start-end.
+- name: Build list of subordinate UID ranges to restrict
+  ansible.builtin.set_fact:
+    _egress_subuid_entries: >-
+      {{ (_egress_subuid.content | b64decode).splitlines()
+         | map('trim')
+         | select('match', '^[^:#\s]+:[0-9]+:[1-9][0-9]*$')
+         | map('split', ':')
+         | selectattr(0, 'in', _egress_owner_keys)
+         | list
+         if (_egress_subuid.content is defined) else [] }}
+  vars:
+    _egress_owner_keys: >-
+      {{ (egress_restrict_uids | map('string') | list)
+         + (_egress_pw.results | default([])
+            | selectattr('ansible_facts', 'defined')
+            | map(attribute='ansible_facts.getent_passwd')
+            | map('dict2items') | flatten
+            | selectattr('value', 'truthy')
+            | map(attribute='key') | list) }}
+
+- name: Show restricted subordinate UID ranges
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Restricted subuid ranges: '
+         ~ (_egress_subuid_entries
+            | map('join', ':') | join(', ') or 'none found') }}
+
+- name: Deploy egress ruleset
+  ansible.builtin.template:
+    src: egress-restrict.nft.j2
+    dest: /etc/nftables/egress-restrict.nft
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Reload egress-restrict
+
+- name: Deploy systemd unit
+  ansible.builtin.copy:
+    src: egress-restrict.service
+    dest: /etc/systemd/system/egress-restrict.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Reload egress-restrict
+
+- name: Enable and start egress-restrict
+  ansible.builtin.systemd_service:
+    name: egress-restrict.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Create user manager drop-in directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user@{{ item | int }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ egress_restrict_uids if egress_restrict_require_for_user_manager | bool else [] }}"
+
+- name: Make user managers require the filter
+  ansible.builtin.copy:
+    src: user-manager-requires.conf
+    dest: "/etc/systemd/system/user@{{ item | int }}.service.d/egress-restrict.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ egress_restrict_uids if egress_restrict_require_for_user_manager | bool else [] }}"
+  notify: Reload systemd
+
+# Remove drop-ins of UIDs no longer restricted (or of all, if disabled).
+- name: Find existing user manager drop-ins
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "user@*.service.d"
+    file_type: directory
+  register: _egress_dropin_dirs
+
+- name: Remove stale user manager drop-ins
+  ansible.builtin.file:
+    path: "{{ item.path }}/egress-restrict.conf"
+    state: absent
+  loop: "{{ _egress_dropin_dirs.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: >-
+    not (egress_restrict_require_for_user_manager | bool)
+    or (item.path | basename | regex_replace('^user@(.*)\.service\.d$', '\1'))
+       not in (egress_restrict_uids | map('int') | map('string') | list)
+  notify: Reload systemd

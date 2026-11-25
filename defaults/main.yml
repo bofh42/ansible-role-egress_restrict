@@ -1,0 +1,76 @@
+---
+# Numeric UIDs whose outbound traffic is restricted.
+egress_restrict_uids:
+  - 6667  # claude
+  - 6668  # hermes
+
+# Also restrict the subordinate UID ranges of these users, read from
+# /etc/subuid on the target host. Without this, rootless containers with
+# --network=host and a non-root container user bypass the filter.
+egress_restrict_subuid_auto: true
+
+# Make user@<uid>.service of each restricted UID require the filter, so the
+# user's own systemd services (linger) do not start if the filter is missing.
+egress_restrict_require_for_user_manager: true
+
+# Let servers run by these users answer remote clients, including clients on
+# private networks (only connections opened by the client; firewalld decides
+# which ports are reachable). Replies to own addresses follow loopback rules.
+egress_restrict_allow_inbound_replies: true
+
+# TCP ports allowed to public (non-RFC1918 / non-local) destinations.
+egress_restrict_tcp_ports:
+  - 80
+  - 443
+
+# Use the nameservers configured in /etc/resolv.conf on the target host.
+egress_restrict_dns_auto: true
+
+# Additional DNS resolvers to allow (UDP/TCP 53 only), merged with the
+# auto-detected ones. Allowed even if they are on private/local addresses.
+egress_restrict_dns_servers: []
+#  - 192.168.10.53
+#  - fd00:10::53
+
+# Allow all loopback traffic (127.0.0.0/8, ::1). Off by default.
+# When enabled, restricted users can reach every service listening on
+# loopback, including services owned by other users.
+egress_restrict_allow_loopback: false
+
+# Loopback ports to open when egress_restrict_allow_loopback is false.
+# Applies to both directions: connecting to these ports on loopback, and
+# replies from servers the restricted users run on these ports.
+egress_restrict_loopback_tcp_ports: []
+#  - 3000
+#  - 8080
+egress_restrict_loopback_udp_ports: []
+
+# Block all privileged loopback ports (0-1023, TCP and UDP) whenever
+# loopback is opened. Deny wins over the allow settings. Allowed DNS
+# resolvers are matched earlier and are not affected.
+egress_restrict_loopback_deny_privileged: true
+
+# Loopback ports that stay blocked even when loopback is opened (via
+# egress_restrict_allow_loopback or the port lists above). Deny wins.
+egress_restrict_loopback_deny_tcp_ports:
+  - 22     # ssh
+  - 514    # syslog (tcp)
+  - 601    # syslog reliable (RFC 3195)
+  - 6514   # syslog over TLS
+  - 1514   # wazuh agent communication
+  - 1515   # wazuh agent enrollment
+  - 5666   # nrpe (nagios remote plugin executor)
+  - 111    # rpcbind (nfs)
+  - 2049   # nfs
+  - 20048  # nfs mountd
+  - 139    # smb (netbios session)
+  - 445    # smb
+egress_restrict_loopback_deny_udp_ports:
+  - 514    # syslog
+  - 1514   # wazuh agent communication (udp mode)
+  - 51820  # wireguard (adjust to your ListenPort)
+  - 111    # rpcbind (nfs)
+  - 2049   # nfs (v3 over udp)
+  - 20048  # nfs mountd
+  - 137    # netbios name service (smb)
+  - 138    # netbios datagram (smb)

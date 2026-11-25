@@ -1,0 +1,122 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+#
+# Outbound restrictions for selected local users.
+# Lives in its own table, so firewalld (table inet firewalld) is not touched,
+# and a firewalld reload does not remove these rules.
+
+# Idempotent, atomic reload: create, delete, recreate
+table inet egress_restrict
+delete table inet egress_restrict
+
+table inet egress_restrict {
+
+    set priv4 {
+        type ipv4_addr; flags interval
+        elements = {
+            10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
+            127.0.0.0/8, 169.254.0.0/16, 100.64.0.0/10,
+            0.0.0.0/8, 224.0.0.0/4, 240.0.0.0/4,
+            192.0.0.0/24, 198.18.0.0/15,
+            192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24
+        }
+    }
+
+    set local6 {
+        type ipv6_addr; flags interval
+        elements = {
+            ::/128, ::1/128, fe80::/10, fc00::/7,
+            fec0::/10, ff00::/8, ::ffff:0:0/96,
+            64:ff9b::/96, 64:ff9b:1::/48, 100::/64,
+            2001::/32, 2001:db8::/32, 2002::/16
+        }
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+{% for uid in egress_restrict_uids %}
+        meta skuid {{ uid | int }} counter jump restricted_out
+{% endfor %}
+{% for e in _egress_subuid_entries | default([]) %}
+        # subuid range of {{ e[0] }} (rootless containers)
+        meta skuid {{ e[1] | int }}-{{ e[1] | int + e[2] | int - 1 }} counter jump restricted_out
+{% endfor %}
+    }
+
+    chain restricted_out {
+{% set dns4 = _egress_dns_servers | reject('search', ':') | list %}
+{% set dns6 = _egress_dns_servers | select('search', ':') | list %}
+{% if dns4 %}
+        # Allowed DNS resolvers (IPv4), must come before the rejects
+        ip daddr { {{ dns4 | join(', ') }} } meta l4proto { udp, tcp } th dport 53 accept
+{% endif %}
+{% if dns6 %}
+        # Allowed DNS resolvers (IPv6), must come before the rejects
+        ip6 daddr { {{ dns6 | join(', ') }} } meta l4proto { udp, tcp } th dport 53 accept
+{% endif %}
+{% if dns4 or dns6 %}
+
+{% endif %}
+{% set lo_open = (egress_restrict_allow_loopback | bool)
+                 or (egress_restrict_loopback_tcp_ports | length > 0)
+                 or (egress_restrict_loopback_udp_ports | length > 0) %}
+{% if lo_open and egress_restrict_loopback_deny_privileged | bool %}
+        # Privileged loopback/own-address ports 0-1023 always stay blocked (deny wins)
+        fib daddr type local meta l4proto { tcp, udp } th dport 0-1023 ct direction original counter reject with icmpx type admin-prohibited
+{% endif %}
+{% if lo_open and egress_restrict_loopback_deny_tcp_ports | length > 0 %}
+{% set dt = egress_restrict_loopback_deny_tcp_ports | join(', ') %}
+        # Loopback/own-address TCP ports that always stay blocked (deny wins)
+        fib daddr type local tcp dport { {{ dt }} } ct direction original counter reject with icmpx type admin-prohibited
+{% endif %}
+{% if lo_open and egress_restrict_loopback_deny_udp_ports | length > 0 %}
+{% set du = egress_restrict_loopback_deny_udp_ports | join(', ') %}
+        # Loopback/own-address UDP ports that always stay blocked (deny wins)
+        fib daddr type local udp dport { {{ du }} } ct direction original counter reject with icmpx type admin-prohibited
+{% endif %}
+{% if lo_open %}
+
+{% endif %}
+{% if egress_restrict_allow_loopback | bool %}
+        # Loopback + own addresses fully allowed
+        fib daddr type local accept
+
+{% else %}
+{% if egress_restrict_loopback_tcp_ports | length > 0 %}
+{% set lt = egress_restrict_loopback_tcp_ports | join(', ') %}
+        # Loopback/own-address TCP ports: connections to them, and replies from local servers on them
+        fib daddr type local tcp dport { {{ lt }} } counter accept
+        fib daddr type local tcp sport { {{ lt }} } ct direction reply accept
+
+{% endif %}
+{% if egress_restrict_loopback_udp_ports | length > 0 %}
+{% set lu = egress_restrict_loopback_udp_ports | join(', ') %}
+        # Loopback/own-address UDP ports: datagrams to them, and replies from local servers on them
+        fib daddr type local udp dport { {{ lu }} } counter accept
+        fib daddr type local udp sport { {{ lu }} } ct direction reply accept
+
+{% endif %}
+{% endif %}
+        # Own addresses not opened above (IPv4 and IPv6, incl. privacy addresses):
+        # denied. fib checks the live routing table, no IPs needed.
+        fib daddr type local counter reject with icmpx type admin-prohibited
+
+{% if egress_restrict_allow_inbound_replies | bool %}
+        # Replies of servers run by these users to remote clients (incl. LAN).
+        # Only for connections the client opened; firewalld decides what gets in.
+        ct direction reply counter accept
+
+{% endif %}
+        # Private/local destinations: always denied, even for existing connections
+        ip  daddr @priv4  counter reject with icmpx type admin-prohibited
+        ip6 daddr @local6 counter reject with icmpx type admin-prohibited
+
+        ct state established,related accept
+
+        # Allowed ports to public addresses only
+        ip  daddr != @priv4  tcp dport { {{ egress_restrict_tcp_ports | join(', ') }} } ct state new counter accept
+        ip6 daddr != @local6 tcp dport { {{ egress_restrict_tcp_ports | join(', ') }} } ct state new counter accept
+
+        counter reject with icmpx type admin-prohibited
+    }
+}

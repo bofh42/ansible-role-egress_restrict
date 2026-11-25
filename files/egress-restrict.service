@@ -1,0 +1,21 @@
+[Unit]
+Description=nftables egress restrictions for selected local users
+Documentation=man:nft(8)
+# Separate unit on purpose: nftables.service conflicts with firewalld and
+# would flush the whole ruleset (including firewalld's) on stop/reload.
+# No default dependencies: not stopped at shutdown, so rules stay to the end.
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target
+After=local-fs.target firewalld.service
+IgnoreOnIsolate=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables/egress-restrict.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables/egress-restrict.nft
+ExecStop=/usr/sbin/nft delete table inet egress_restrict
+
+[Install]
+WantedBy=multi-user.target

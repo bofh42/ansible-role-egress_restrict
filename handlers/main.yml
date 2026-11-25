@@ -1,0 +1,12 @@
+---
+# Order matters: systemd must see a changed unit before the ruleset reload.
+# No restart handler: stop deletes the table (short unfiltered window) and
+# would also stop the user managers that require this unit.
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Reload egress-restrict
+  ansible.builtin.systemd_service:
+    name: egress-restrict.service
+    state: reloaded
