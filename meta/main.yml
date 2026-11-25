@@ -1,0 +1,24 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Peter Tuschy (foss@bofh42.de)
+
+galaxy_info:
+  role_name: egress_restrict
+  namespace: bofh42
+  author: Peter Tuschy
+  description: "Keep AI agents off your LAN: per-user outbound firewall for Linux (nftables)."
+  license: GPL-2.0-or-later
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "10"
+  galaxy_tags:
+    - security
+    - firewall
+    - nftables
+    - egress
+    - sandbox
+    - ai
+
+dependencies: []

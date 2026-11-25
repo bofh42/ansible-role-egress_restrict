@@ -1,8 +1,13 @@
 ---
-# Numeric UIDs whose outbound traffic is restricted.
-egress_restrict_uids:
-  - 6667  # claude
-  - 6668  # hermes
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Peter Tuschy (foss@bofh42.de)
+
+# Numeric UIDs whose outbound traffic is restricted. Empty = nobody is
+# restricted (the role warns), so set it in your inventory/playbook.
+egress_restrict_uids: []
+#  - 6667  # claude (AI coding agent)
+#  - 6668  # hermes (AI agent)
+#  - 6669  # opencode (AI coding agent)
 
 # Also restrict the subordinate UID ranges of these users, read from
 # /etc/subuid on the target host. Without this, rootless containers with

@@ -1,4 +1,7 @@
 ---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Peter Tuschy (foss@bofh42.de)
+
 # Order matters: systemd must see a changed unit before the ruleset reload.
 # No restart handler: stop deletes the table (short unfiltered window) and
 # would also stop the user managers that require this unit.

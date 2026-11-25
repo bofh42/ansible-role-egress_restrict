@@ -1,7 +1,11 @@
 # egress_restrict
 
-Restricts outbound network traffic for selected local users on RHEL 10 using
-nftables, while leaving firewalld fully functional.
+Keep AI agents off your LAN: per-user outbound firewall for Linux (nftables).
+
+Ansible role that restricts outbound network traffic for selected local users on
+RHEL 10 using nftables, while leaving firewalld fully functional. Built for hosts
+where AI agents (or anything else you do not fully trust) run under their own
+user: they get the public web on the allowed ports and nothing of your network.
 
 ## What it does
 
@@ -86,9 +90,8 @@ Defaults in `defaults/main.yml`:
 
 ```yaml
 # Numeric UIDs whose outbound traffic is restricted.
-egress_restrict_uids:
-  - 6667  # claude
-  - 6668  # hermes
+# Empty = nobody is restricted (the role warns); set it in your playbook.
+egress_restrict_uids: []
 
 # Also restrict the users' subordinate UID ranges from /etc/subuid.
 egress_restrict_subuid_auto: true
@@ -207,7 +210,7 @@ resolvable via NSS/sssd) when the ruleset is loaded.
 ## Requirements
 
 - RHEL 10 (or compatible) with nftables; firewalld may be running
-- Ansible with the `ansible.builtin` collection
+- Ansible 2.16 or later (ansible-core, `ansible.builtin` only)
 - Privilege escalation (`become: true`)
 
 ## Example playbook
@@ -216,7 +219,12 @@ resolvable via NSS/sssd) when the ruleset is loaded.
 - hosts: rhel10_servers
   become: true
   roles:
-    - egress_restrict
+    - role: egress_restrict
+      vars:
+        egress_restrict_uids:
+          - 6667  # claude (AI coding agent)
+          - 6668  # hermes (AI agent)
+          - 6669  # opencode (AI coding agent)
 ```
 
 ## Verification
@@ -263,3 +271,8 @@ nft list chain inet egress_restrict restricted_out
   `egress_restrict_loopback_tcp_ports`. A proxy on an RFC1918 address is
   blocked as well; the role has no exception for that yet.
 - **Git over SSH** (port 22) is blocked. Use HTTPS remotes.
+
+## License
+
+GPL-2.0-or-later, see `LICENSE`.
+Copyright (C) 2026-present Peter Tuschy (foss@bofh42.de)
