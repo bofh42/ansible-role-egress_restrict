@@ -7,6 +7,16 @@
     msg: "WARNING: egress_restrict_uids is empty, the ruleset restricts nobody"
   when: egress_restrict_uids | length == 0
 
+# nft would resolve host names at load time (DNS decides the rule): IPs/CIDRs only
+- name: Check egress_restrict_lan_allow entries are IP addresses or networks
+  ansible.builtin.assert:
+    that: >-
+      (item | string) is match('^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$')
+      or (item | string) is match('^[0-9a-fA-F:]*:[0-9a-fA-F:.]*(/[0-9]{1,3})?$')
+    fail_msg: "egress_restrict_lan_allow: '{{ item }}' is not an IPv4/IPv6 address or CIDR network"
+    quiet: true
+  loop: "{{ egress_restrict_lan_allow }}"
+
 - name: Install nftables
   ansible.builtin.dnf:
     name: nftables

@@ -109,6 +109,21 @@ table inet egress_restrict {
         ct direction reply counter accept
 
 {% endif %}
+{% set lan4 = egress_restrict_lan_allow | map('string') | reject('search', ':') | list %}
+{% set lan6 = egress_restrict_lan_allow | map('string') | select('search', ':') | list %}
+{% set tp = egress_restrict_tcp_ports | join(', ') %}
+{% if lan4 %}
+        # Allowed LAN hosts/networks (IPv4) on the internet ports; no ct state
+        # match, the private rejects below would drop the rest of the connection
+        ip  daddr { {{ lan4 | join(', ') }} } tcp dport { {{ tp }} } counter accept
+{% endif %}
+{% if lan6 %}
+        # Allowed LAN hosts/networks (IPv6) on the internet ports
+        ip6 daddr { {{ lan6 | join(', ') }} } tcp dport { {{ tp }} } counter accept
+{% endif %}
+{% if lan4 or lan6 %}
+
+{% endif %}
         # Private/local destinations: always denied, even for existing connections
         ip  daddr @priv4  counter reject with icmpx type admin-prohibited
         ip6 daddr @local6 counter reject with icmpx type admin-prohibited

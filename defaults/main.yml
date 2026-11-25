@@ -28,6 +28,14 @@ egress_restrict_tcp_ports:
   - 80
   - 443
 
+# Private/local hosts or networks (IPv4/IPv6, CIDR ok) allowed on the same TCP
+# ports as the internet (egress_restrict_tcp_ports). The host's own addresses
+# stay blocked here; use the loopback settings for them.
+egress_restrict_lan_allow: []
+#  - 192.168.10.20
+#  - 10.49.12.0/24
+#  - fd00:10::/64
+
 # Use the nameservers configured in /etc/resolv.conf on the target host.
 egress_restrict_dns_auto: true
 

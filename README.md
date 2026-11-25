@@ -14,6 +14,8 @@ For every UID listed in `egress_restrict_uids`, outbound traffic is limited to:
 - **TCP 80 and 443 to public internet addresses only**
 - DNS (UDP/TCP 53) to the host's configured resolvers (from `/etc/resolv.conf`)
   plus any listed in `egress_restrict_dns_servers`, and only those
+- optionally the same TCP ports to selected LAN hosts/networks
+  (`egress_restrict_lan_allow`, empty by default)
 
 - optionally loopback: everything, or only selected TCP/UDP ports (off by default)
 
@@ -52,9 +54,11 @@ Other users on the host are not affected.
   map) creates host sockets owned by a subuid and bypasses the filter.
   Ranges served by sssd/FreeIPA (subid via NSS) are not read; re-run the role
   after editing `/etc/subuid`.
-- Allowed DNS resolvers and loopback exceptions come first, then the
+- Allowed DNS resolvers and loopback exceptions come first, then the own-address
+  reject, inbound replies and `egress_restrict_lan_allow`, then the
   private/local rejects. The private/local rejects come before the rest of the chain, and the 80/443 accept rules
-  additionally require a public destination. Private addresses are denied
+  additionally require a public destination. Private addresses (except the
+  `egress_restrict_lan_allow` entries on the allowed ports) are denied
   regardless of rule order or already-established connections.
 - Rules are loaded by a dedicated systemd unit, `egress-restrict.service`. The
   stock `nftables.service` is deliberately **not** used: on RHEL it conflicts
@@ -104,6 +108,12 @@ egress_restrict_tcp_ports:
   - 80
   - 443
 
+# Private/local hosts or networks allowed on the same TCP ports as the internet.
+egress_restrict_lan_allow: []
+#  - 192.168.10.20
+#  - 10.49.12.0/24
+#  - fd00:10::/64
+
 # Use the nameservers configured in /etc/resolv.conf on the target host.
 egress_restrict_dns_auto: true
 
@@ -112,6 +122,15 @@ egress_restrict_dns_servers: []
 #  - 192.168.10.53
 #  - fd00:10::53
 ```
+
+`egress_restrict_lan_allow` opens exactly the ports of `egress_restrict_tcp_ports`
+(TCP only) to the listed addresses; every other port and every other private/local
+address stays blocked. The rules sit right before the private/local rejects and
+have no `ct state` match, so the whole connection passes, not just its first
+packet. The host's own addresses are rejected earlier and stay blocked even if
+listed here (open them with the loopback settings). Entries are IPv4 or IPv6
+addresses or networks in CIDR notation; `nft -c` rejects invalid ones before the
+ruleset is installed.
 
 With `egress_restrict_dns_auto: true` the role reads `/etc/resolv.conf` on each
 target host and allows exactly the `nameserver` addresses found there (IPv6
@@ -300,7 +319,9 @@ nft list chain inet egress_restrict restricted_out
   container runtime socket.
 - **Proxies:** a proxy on loopback is unreachable unless its port is in
   `egress_restrict_loopback_tcp_ports`. A proxy on an RFC1918 address is
-  blocked as well; the role has no exception for that yet.
+  reachable only if it is in `egress_restrict_lan_allow` and listens on one of
+  `egress_restrict_tcp_ports` (e.g. 443); a proxy on 3128 needs that port in
+  `egress_restrict_tcp_ports`, which opens it to the internet too.
 - **Git over SSH** (port 22) is blocked. Use HTTPS remotes.
 
 ## License
