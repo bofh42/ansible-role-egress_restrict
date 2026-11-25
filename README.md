@@ -185,6 +185,9 @@ egress_restrict_loopback_deny_tcp_ports:
   - 20048  # nfs mountd
   - 139    # smb (netbios session)
   - 445    # smb
+  - 3306   # mysql / mariadb
+  - 5432   # postgresql
+  - 6379   # redis / valkey
 egress_restrict_loopback_deny_udp_ports:
   - 514    # syslog
   - 1514   # wazuh agent communication (udp mode)
