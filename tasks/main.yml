@@ -166,3 +166,29 @@
     or (item.path | basename | regex_replace('^user@(.*)\.service\.d$', '\1'))
        not in (egress_restrict_uids | map('int') | map('string') | list)
   notify: Reload systemd
+
+# Safety net: a queued reload is lost when the play fails after the template task
+# (handlers do not run), and later runs see no change. Run pending handlers now,
+# then compare the ruleset the unit last loaded with the file and reload on mismatch.
+- name: Run pending handlers before the loaded-ruleset check
+  ansible.builtin.meta: flush_handlers
+
+- name: Read checksum of the loaded ruleset
+  ansible.builtin.slurp:
+    src: /run/egress-restrict.loaded
+  register: _egress_loaded
+  failed_when: false
+
+- name: Checksum of the ruleset file
+  ansible.builtin.stat:
+    path: /etc/nftables/egress-restrict.nft
+    checksum_algorithm: sha256
+  register: _egress_file
+
+- name: Reload egress-restrict when the loaded ruleset differs from the file
+  ansible.builtin.systemd_service:
+    name: egress-restrict.service
+    state: reloaded
+  when:
+    - _egress_file.stat.exists
+    - (_egress_loaded.content | default('') | b64decode | trim) != _egress_file.stat.checksum

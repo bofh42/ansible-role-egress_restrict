@@ -72,6 +72,11 @@ Other users on the host are not affected.
 - Each (re)load is atomic; the ruleset is validated with `nft -c` before
   Ansible writes it to the host. The handlers only ever reload (never
   restart), so a role run never leaves an unfiltered gap.
+- Lost reloads are caught: every start/reload writes the sha256 of the loaded
+  file to `/run/egress-restrict.loaded`. At the end of each run the role
+  flushes pending handlers, compares that value with the file, and reloads on
+  mismatch. This covers a play that failed after the template task (Ansible
+  then skips the queued handlers, and later runs see no file change).
 - Fail-closed for user services: a drop-in makes `user@<uid>.service` of each
   restricted UID `Requires=`/`After=` the filter. If the filter fails to load
   or is stopped, the users' systemd managers (and their lingering services)
@@ -87,6 +92,7 @@ Other users on the host are not affected.
 | `/etc/nftables/egress-restrict.nft`           | nftables ruleset (template)|
 | `/etc/systemd/system/egress-restrict.service` | loads/unloads the ruleset  |
 | `/etc/systemd/system/user@<uid>.service.d/egress-restrict.conf` | user manager requires the filter |
+| `/run/egress-restrict.loaded` (written by the unit) | sha256 of the ruleset last loaded |
 
 ## Role variables
 
