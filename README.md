@@ -72,6 +72,11 @@ Other users on the host are not affected.
 - Each (re)load is atomic; the ruleset is validated with `nft -c` before
   Ansible writes it to the host. The handlers only ever reload (never
   restart), so a role run never leaves an unfiltered gap.
+- Lost reloads are caught: every start/reload writes the sha256 of the loaded
+  file to `/run/egress-restrict.loaded`. At the end of each run the role
+  flushes pending handlers, compares that value with the file, and reloads on
+  mismatch. This covers a play that failed after the template task (Ansible
+  then skips the queued handlers, and later runs see no file change).
 - Fail-closed for user services: a drop-in makes `user@<uid>.service` of each
   restricted UID `Requires=`/`After=` the filter. If the filter fails to load
   or is stopped, the users' systemd managers (and their lingering services)
@@ -87,6 +92,7 @@ Other users on the host are not affected.
 | `/etc/nftables/egress-restrict.nft`           | nftables ruleset (template)|
 | `/etc/systemd/system/egress-restrict.service` | loads/unloads the ruleset  |
 | `/etc/systemd/system/user@<uid>.service.d/egress-restrict.conf` | user manager requires the filter |
+| `/run/egress-restrict.loaded` (written by the unit) | sha256 of the ruleset last loaded |
 
 ## Role variables
 
@@ -193,57 +199,66 @@ new connections (`ct direction original`) are matched.
 ```yaml
 egress_restrict_loopback_deny_tcp_ports:
   - 22     # ssh
-  - 514    # syslog (tcp)
-  - 601    # syslog reliable (RFC 3195)
-  - 6514   # syslog over TLS
-  - 1514   # wazuh agent communication
-  - 1515   # wazuh agent enrollment
-  - 5666   # nrpe (nagios remote plugin executor)
+  - 25     # smtp
   - 111    # rpcbind (nfs)
-  - 2049   # nfs
-  - 20048  # nfs mountd
   - 139    # smb (netbios session)
   - 445    # smb
-  - 3306   # mysql / mariadb
-  - 5432   # postgresql
-  - 6379   # redis / valkey
-  - 33060  # mysql x protocol
-  - 26379  # redis sentinel
-  - 11211  # memcached
-  - 27017  # mongodb
-  - 9200   # elasticsearch / opensearch http
-  - 9300   # elasticsearch / opensearch transport
-  - 8086   # influxdb
-  - 5984   # couchdb
+  - 465    # smtp submission over TLS
+  - 514    # syslog (tcp)
+  - 587    # smtp submission
+  - 601    # syslog reliable (RFC 3195)
+  - 631    # ipp (cups)
+  - 1514   # wazuh agent communication
+  - 1515   # wazuh agent enrollment
+  - 1883   # mqtt
+  - 2049   # nfs
+  - 2181   # zookeeper
   - 2375   # docker api (plain)
   - 2376   # docker api (tls)
   - 2379   # etcd client
   - 2380   # etcd peer
-  - 6443   # kubernetes api
-  - 10250  # kubelet
-  - 8200   # hashicorp vault
-  - 8500   # hashicorp consul
-  - "5900-5999"  # vnc
+  - 3306   # mysql / mariadb
   - 3389   # rdp
-  - "6000-6063"  # x11
-  - 9090   # cockpit (also prometheus default)
+  - 4460   # ntp nts-ke (network time security key exchange)
+  - 5432   # postgresql
+  - 5666   # nrpe (nagios remote plugin executor)
   - 5672   # rabbitmq amqp
-  - 15672  # rabbitmq management
-  - 9092   # kafka
-  - 2181   # zookeeper
-  - 1883   # mqtt
-  - 9100   # prometheus node_exporter
+  - "5900-5999"  # vnc
+  - 5984   # couchdb
+  - "6000-6063"  # x11
+  - 6379   # redis / valkey
+  - 6443   # kubernetes api
+  - 6514   # syslog over TLS
+  - 8086   # influxdb
+  - 8200   # hashicorp vault
   - 8428   # victoriametrics
-egress_restrict_loopback_deny_udp_ports:
-  - 514    # syslog
-  - 1514   # wazuh agent communication (udp mode)
-  - 51820  # wireguard (adjust to your ListenPort)
-  - 111    # rpcbind (nfs)
-  - 2049   # nfs (v3 over udp)
+  - 8500   # hashicorp consul
+  - 8883   # mqtt over TLS
+  - 9090   # cockpit (also prometheus default)
+  - 9092   # kafka
+  - 9100   # prometheus node_exporter
+  - 9200   # elasticsearch / opensearch http
+  - 9300   # elasticsearch / opensearch transport
+  - 10250  # kubelet
+  - 11211  # memcached
+  - 15672  # rabbitmq management
   - 20048  # nfs mountd
+  - 26379  # redis sentinel
+  - 27017  # mongodb
+  - 33060  # mysql x protocol
+egress_restrict_loopback_deny_udp_ports:
+  - 111    # rpcbind (nfs)
+  - 123    # ntp
   - 137    # netbios name service (smb)
   - 138    # netbios datagram (smb)
+  - 323    # chronyd command port (chronyc)
+  - 514    # syslog
+  - 631    # ipp (cups browsing)
+  - 1514   # wazuh agent communication (udp mode)
+  - 2049   # nfs (v3 over udp)
   - 11211  # memcached
+  - 20048  # nfs mountd
+  - 51820  # wireguard (adjust to your ListenPort)
 ```
 
 These ports are rejected on loopback whenever loopback is opened, either fully

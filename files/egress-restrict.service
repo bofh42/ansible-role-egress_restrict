@@ -15,9 +15,13 @@ IgnoreOnIsolate=yes
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables/egress-restrict.nft
-ExecReload=/usr/sbin/nft -f /etc/nftables/egress-restrict.nft
+# Load the ruleset and record its sha256 in /run/egress-restrict.loaded; the role compares
+# it with the file and reloads on mismatch (catches a lost handler). Hash is taken BEFORE
+# loading: a file changed in between only causes one extra reload, never a wrong "loaded".
+ExecStart=/bin/sh -c 'h=$$(sha256sum < /etc/nftables/egress-restrict.nft | cut -c1-64) && /usr/sbin/nft -f /etc/nftables/egress-restrict.nft && echo "$$h" > /run/egress-restrict.loaded'
+ExecReload=/bin/sh -c 'h=$$(sha256sum < /etc/nftables/egress-restrict.nft | cut -c1-64) && /usr/sbin/nft -f /etc/nftables/egress-restrict.nft && echo "$$h" > /run/egress-restrict.loaded'
 ExecStop=/usr/sbin/nft delete table inet egress_restrict
+ExecStopPost=/bin/rm -f /run/egress-restrict.loaded
 
 [Install]
 WantedBy=multi-user.target
